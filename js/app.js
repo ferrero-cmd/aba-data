@@ -1,6 +1,6 @@
 // ABA Data — router and the client / target / settings screens.
 import * as db from "./db.js";
-import { abcLists, CONFIG_FIELDS, migrateStars, initials, INTERVAL_TYPES, newClient, newTarget, parseOption, targetSpec, TYPES, uid, usageCounts } from "./model.js";
+import { abcLists, BACKUP_DAYS, backupDue, CONFIG_FIELDS, migrateStars, initials, INTERVAL_TYPES, newClient, newTarget, parseOption, targetSpec, TYPES, uid, usageCounts } from "./model.js";
 import { liveSession, sessionSummary } from "./session.js";
 import { fmtDate, fmtTime, sessionMs, summarize, fmtClock } from "./summary.js";
 import { $, closeAllSheets, confirmSheet, download, field, h, hueFor, icon, listEditor, segmented, sheet, shareFile, toast } from "./ui.js";
@@ -79,9 +79,49 @@ const resumeBanner = (s, c, { showClient = true } = {}) =>
     h("span", { class: "live-dot" }), h("div", { class: "grow" }, h("b", {}, showClient ? `Session in progress · ${initials(c)}` : "Session in progress"),
       h("div", { class: "small" }, `${fmtClock(sessionMs(s))} · tap to return`)), icon.chevron());
 
+// Calendar days, not 24-hour windows: a 4 PM session is "Yesterday" the next morning.
+// Back up everything to a file through the share sheet (Files, iCloud Drive, email…) and remember when.
+async function backupNow() {
+  const data = await db.backup();
+  const name = `ABA Data backup ${new Date().toISOString().slice(0, 10)}.json`;
+  const file = new File([JSON.stringify(data)], name, { type: "application/json" });
+  const r = await shareFile(file, name).catch(() => (download(file, name), "downloaded"));
+  if (r === "retry") { toast("Tap Back up again"); return false; }
+  if (r !== "shared" && r !== "downloaded") return false;
+  settings.lastBackupAt = Date.now();
+  delete settings.backupSnoozeUntil;
+  await db.saveSettings(settings);
+  toast("Backup saved");
+  return true;
+}
+
+const daysAgo = (t) => {
+  const midnight = (x) => { const d = new Date(x); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const n = Math.round((midnight(Date.now()) - midnight(t)) / 86400000);
+  return n === 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`;
+};
+
+// Home-screen nudge when the data on this phone hasn't been backed up for a while.
+function backupBanner() {
+  const last = settings.lastBackupAt;
+  const el = h("div", { class: "backup-banner" },
+    h("div", { class: "grow" },
+      h("b", {}, last ? `Last backup ${daysAgo(last)}` : "No backup yet"),
+      h("div", { class: "small" }, "Your data is only on this phone. Save a copy to Files or iCloud Drive.")),
+    h("div", { class: "backup-actions" },
+      h("button", { class: "btn small primary", onclick: async () => { if (await backupNow()) el.remove(); } }, "Back up"),
+      h("button", { class: "btn small ghost", onclick: async () => {
+        settings.backupSnoozeUntil = Date.now() + 3 * 86400000;
+        await db.saveSettings(settings);
+        el.remove();
+      } }, "Later")));
+  return el;
+}
+
 const ago = (t) => {
   if (!t) return "No sessions yet";
-  const days = Math.floor((Date.now() - t) / 86400000);
+  const midnight = (x) => { const d = new Date(x); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const days = Math.round((midnight(Date.now()) - midnight(t)) / 86400000);
   if (days < 1) return `Today ${fmtTime(t).replace(/:\d\d(?=\s|$)/, "")}`;
   if (days < 2) return "Yesterday";
   if (days < 7) return `${days} days ago`;
@@ -158,6 +198,7 @@ async function homeView() {
       const c = clients.find((x) => x.id === s.clientId);
       return c ? resumeBanner(s, c) : null;
     }),
+    backupDue(settings, sessions, clients) ? backupBanner() : null,
     h("div", { class: "search" }, icon.search(), search),
     segmented([["school", "By school"], ["az", "A–Z"], ["recent", "Recent"]], settings.sort, async (v) => {
       settings.sort = v; await db.saveSettings(settings); draw();
@@ -599,15 +640,31 @@ async function settingsView() {
     onChange: async (items) => { settings.periods = items; await db.saveSettings(settings); },
   });
 
+  const lastBackupLine = h("p", { class: "last-backup" });
+  const drawLastBackup = () => {
+    const t = settings.lastBackupAt;
+    lastBackupLine.classList.toggle("stale", !t || Date.now() - t > BACKUP_DAYS * 86400000);
+    lastBackupLine.textContent = t ? `Last backup: ${fmtDate(t)} (${daysAgo(t)})` : "Not backed up yet from this phone.";
+  };
+  drawLastBackup();
   const fileInput = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: async (ev) => {
     const f = ev.target.files?.[0];
     if (!f) return;
     try {
-      const { added, updated } = await db.restore(JSON.parse(await f.text()));
+      const data = JSON.parse(await f.text());
+      let { added, updated, skipped } = await db.restore(data);
+      // Things deleted on this phone stay deleted, unless Amanda is restoring to get them back.
+      if (skipped && await confirmSheet("Bring back deleted items?",
+        `This backup has ${skipped} client${skipped === 1 ? "" : "s"} or session${skipped === 1 ? "" : "s"} that were deleted on this phone. Restore them too?`, "Bring them back")) {
+        const again = await db.restore(data, { includeDeleted: true });
+        added += again.added;
+        updated += again.updated;
+        skipped = 0;
+      }
       settings = await db.getSettings();
       await migrateAllStars();
       route();
-      toast(`Restored: ${added} added, ${updated} updated`, 3500);
+      toast(`Restored: ${added} added, ${updated} updated${skipped ? `, ${skipped} deleted here left out` : ""}`, 3500);
     } catch (err) { toast(err.message || "Couldn't read that file"); }
     ev.target.value = "";
   } });
@@ -632,13 +689,8 @@ async function settingsView() {
     h("section", { class: "card stack" },
       h("h2", { class: "card-title" }, "Backup"),
       h("p", { class: "muted small" }, "All data lives only on this phone. Save a backup now and then (to Files, iCloud Drive or your email) so a lost phone doesn't lose your data. Restoring merges — nothing on this phone is overwritten by older data."),
-      h("button", { class: "btn big primary", onclick: async () => {
-        const data = await db.backup();
-        const name = `ABA Data backup ${new Date().toISOString().slice(0, 10)}.json`;
-        const file = new File([JSON.stringify(data)], name, { type: "application/json" });
-        const r = await shareFile(file, name).catch(() => (download(file, name), "downloaded"));
-        if (r === "retry") toast("Tap Back up again");
-      } }, "Back up…"),
+      lastBackupLine,
+      h("button", { class: "btn big primary", onclick: async () => { if (await backupNow()) drawLastBackup(); } }, "Back up…"),
       h("button", { class: "btn big", onclick: () => fileInput.click() }, "Restore from backup…"),
       fileInput,
       h("p", { class: "muted small" }, info.persisted ? "✓ Storage is protected from automatic clean-up." : "Tip: add ABA Data to your Home Screen so iOS keeps its data."),
@@ -647,7 +699,7 @@ async function settingsView() {
       h("h2", { class: "card-title" }, "Privacy"),
       h("p", { class: "muted small" }, "Clients are identified by initials only. Nothing is sent anywhere — no accounts, no servers, no analytics. Data leaves the phone only when you email an Excel file or save a backup."),
     ),
-    h("p", { class: "muted small center" }, "ABA Data · v", h("span", { id: "app-version" }, "1.9.1"))));
+    h("p", { class: "muted small center" }, "ABA Data · v", h("span", { id: "app-version" }, "1.10"))));
 }
 
 // ======================================================================
@@ -663,7 +715,7 @@ function blockZoom() {
   let last = 0;
   document.addEventListener("touchend", (ev) => {
     const now = Date.now();
-    const interactive = ev.target.closest?.("button, a, input, textarea, select, label, summary, [contenteditable]");
+    const interactive = ev.target.closest?.("button, [role=button], a, input, textarea, select, label, summary, [contenteditable]");
     if (!interactive && now - last < 350) ev.preventDefault();
     last = now;
   }, { passive: false });

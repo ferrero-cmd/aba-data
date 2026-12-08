@@ -56,10 +56,32 @@ export async function saveSession(s) {
   return s;
 }
 
+// Deleted ids are remembered (id → when) so restoring an older backup doesn't bring them back.
+// Kept as its own record in the settings store, apart from the settings the app holds in memory.
+async function getDeleted() {
+  return (await get("settings", "deleted"))?.ids || {};
+}
+async function remember(ids) {
+  const all = await getDeleted();
+  const now = Date.now();
+  for (const id of ids) all[id] = now;
+  await put("settings", { id: "deleted", ids: all });
+}
+
+export async function deleteSession(id) {
+  await remember([id]);
+  await del("sessions", id);
+}
+
 export async function deleteClient(id) {
-  for (const s of await sessionsFor(id)) await del("sessions", s.id);
+  const sessions = await sessionsFor(id);
+  await remember([id, ...sessions.map((s) => s.id)]);
+  for (const s of sessions) await del("sessions", s.id);
   await del("clients", id);
 }
+
+// A backup row deleted on this phone after it was last changed stays deleted.
+export const wasDeleted = (deleted, row) => deleted[row.id] != null && deleted[row.id] >= (row.updatedAt || 0);
 
 // Ask the browser not to clear our data when the phone is low on space.
 export async function persist() {
@@ -82,6 +104,7 @@ export async function backup() {
     clients: await getAll("clients"),
     sessions: await getAll("sessions"),
     settings: await getSettings(),
+    deleted: await getDeleted(),
   };
 }
 
@@ -104,16 +127,24 @@ export function mergeSettings(mine, theirs) {
   return changed ? out : null;
 }
 
-// Merge a backup into this phone: anything newer on the phone is kept.
-export async function restore(data) {
+// Merge a backup into this phone: anything newer on the phone is kept, and anything deleted here is
+// left out unless includeDeleted (then it comes back and is no longer remembered as deleted).
+export async function restore(data, { includeDeleted = false } = {}) {
   if (data?.app !== "aba-data" || !Array.isArray(data.clients) || !Array.isArray(data.sessions)) {
     throw new Error("That file isn't an ABA Data backup.");
   }
   let added = 0;
   let updated = 0;
+  let skipped = 0;
+  const deleted = await getDeleted();
   for (const [name, rows] of [["clients", data.clients], ["sessions", data.sessions]]) {
     for (const row of rows) {
       if (!row?.id) continue;
+      if (wasDeleted(deleted, row)) {
+        if (!includeDeleted) { skipped++; continue; }
+        delete deleted[row.id];
+        await put("settings", { id: "deleted", ids: deleted });
+      }
       const mine = await get(name, row.id);
       if (!mine) { await put(name, row); added++; }
       else if ((row.updatedAt || 0) > (mine.updatedAt || 0)) { await put(name, row); updated++; }
@@ -124,5 +155,14 @@ export async function restore(data) {
     const merged = mergeSettings(mine, data.settings);
     if (merged) await put("settings", merged);
   }
-  return { added, updated };
+  // Carry the backup's own deletions forward too (they only stop re-adding, never delete anything here).
+  if (data.deleted && typeof data.deleted === "object") {
+    const theirs = Object.entries(data.deleted).filter(([id, t]) => typeof t === "number" && !(deleted[id] >= t));
+    if (theirs.length) {
+      const all = await getDeleted();
+      for (const [id, t] of theirs) all[id] = t;
+      await put("settings", { id: "deleted", ids: all });
+    }
+  }
+  return { added, updated, skipped };
 }

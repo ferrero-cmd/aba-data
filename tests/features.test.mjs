@@ -99,3 +99,26 @@ test("restoring settings: newer record wins, older backups fill in defaults only
   assert.deepEqual(mergeSettings({ ...defaultSettings(), abcA: ["Mine"], updatedAt: 5 }, { ...backup, updatedAt: 9 }).abcA, ["Custom A"]);
   assert.equal(mergeSettings(null, backup).id, "main");
 });
+
+test("restore leaves out things deleted on this phone after their last change", async () => {
+  const { wasDeleted } = await import("../js/db.js");
+  const deleted = { a: 2000 };
+  assert.equal(wasDeleted(deleted, { id: "a", updatedAt: 1500 }), true);
+  assert.equal(wasDeleted(deleted, { id: "a", updatedAt: 2500 }), false); // changed later elsewhere: keep it
+  assert.equal(wasDeleted(deleted, { id: "b", updatedAt: 1 }), false);
+});
+
+test("backup reminder: only when there's unsaved data and it's been a while", async () => {
+  const { backupDue } = await import("../js/model.js");
+  const DAY = 86400000;
+  const now = Date.UTC(2026, 11, 7);
+  const done = (n, ageDays, updatedAgo = ageDays) => Array.from({ length: n }, (_, i) => ({ status: "done", startedAt: now - ageDays * DAY - i, updatedAt: now - updatedAgo * DAY }));
+  assert.equal(backupDue({}, [], [], now), false); // nothing to lose
+  assert.equal(backupDue({}, done(2, 1), [], now), false); // brand new user
+  assert.equal(backupDue({}, done(3, 1), [], now), true); // never backed up, 3 sessions
+  assert.equal(backupDue({}, done(1, 8), [], now), true); // never backed up, a week in
+  assert.equal(backupDue({ lastBackupAt: now - 20 * DAY }, done(5, 30, 25), [], now), false); // nothing new since
+  assert.equal(backupDue({ lastBackupAt: now - 20 * DAY }, done(5, 2), [], now), true);
+  assert.equal(backupDue({ lastBackupAt: now - 5 * DAY }, done(5, 2), [], now), false); // recent enough
+  assert.equal(backupDue({ lastBackupAt: now - 20 * DAY, backupSnoozeUntil: now + DAY }, done(5, 2), [], now), false); // Later
+});

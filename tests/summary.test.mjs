@@ -106,3 +106,26 @@ test("a marked interval cut short by End is reported, not counted", async () => 
   const live = summarize(tr, { ...session, status: "active" });
   assert.ok(!live.details.some(([k]) => k.startsWith("Last interval")));
 });
+
+test("partial interval: 'still going' counts every interval it touches, until tapped off", () => {
+  // 10 s intervals, 60 s session. Ongoing from 15 s to 42 s → intervals 2, 3, 4, 5 (#1 is 0–10 s).
+  const tr = tracker("pir", [ev("on", sec(15)), ev("off", sec(42))], { intervalSec: 10 }, { 0: 1 });
+  const s = summarize(tr, session([tr], 1));
+  assert.equal(s.metrics[1].value, 5); // #1 tapped + 4 ongoing
+  assert.deepEqual(rawTable(tr, session([tr], 1)).rows.map((r) => r.at(-1)), [1, 1, 1, 1, 1, 0]);
+});
+
+test("partial interval: ongoing still open at End runs to the end", () => {
+  const tr = tracker("pir", [ev("on", sec(35))], { intervalSec: 10 });
+  assert.equal(summarize(tr, session([tr], 1)).metrics[1].value, 3); // intervals 4, 5, 6
+});
+
+test("whole interval: one stop tap breaks every interval until it starts again", () => {
+  // Stopped from 12 s to 31 s → intervals 2, 3 and 4 (30–40 s) broken; 1, 5, 6 intact.
+  const tr = tracker("wir", [ev("off", sec(12)), ev("on", sec(31))], { intervalSec: 10 });
+  const rows = rawTable(tr, session([tr], 1)).rows.map((r) => r.at(-1));
+  assert.deepEqual(rows, [1, 0, 0, 0, 1, 1]);
+  // A stop that ends exactly on a boundary doesn't break the next interval.
+  const tr2 = tracker("wir", [ev("off", sec(12)), ev("on", sec(20))], { intervalSec: 10 });
+  assert.deepEqual(rawTable(tr2, session([tr2], 1)).rows.map((r) => r.at(-1)), [1, 0, 1, 1, 1, 1]);
+});

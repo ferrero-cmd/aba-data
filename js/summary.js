@@ -63,12 +63,35 @@ export function intervalInfo(tr, e) {
   return { L, count, completed, current, finished, remaining };
 }
 
-// Result of interval i for a finished interval, or null if it wasn't scored.
-function intervalResult(tr, i) {
+// A state that carries across intervals until it's tapped off, as [from, to) spans of session time:
+// PIR "on"…"off" = the behavior is ongoing (every interval it touches counts as occurred);
+// WIR "off"…"on" = the behavior has stopped (every interval it touches is broken).
+// A span still open runs to endE.
+export function stateSpans(tr, open, close, endE) {
+  const spans = [];
+  let from = null;
+  for (const ev of tr.events || []) {
+    if (ev.k === open && from == null) from = ev.e;
+    else if (ev.k === close && from != null) { spans.push([from, ev.e]); from = null; }
+  }
+  if (from != null) spans.push([from, Math.max(from, endE)]);
+  return spans;
+}
+export const stateOn = (tr, open, close) => {
+  const last = [...(tr.events || [])].reverse().find((ev) => ev.k === open || ev.k === close);
+  return last?.k === open;
+};
+// Does any span touch [lo, hi)? A zero-length span (tapped on and off at once) counts at its moment.
+const touches = (spans, lo, hi) => spans.some(([a, b]) => a < hi && (b > lo || (a === b && a >= lo)));
+
+// Result of interval i, or null if it wasn't scored. endE = session time now (or at End).
+// PIR/WIR combine single-interval marks (iv) with the carried state above.
+export function intervalResult(tr, i, endE = Infinity) {
   const v = tr.iv?.[i];
+  const L = Math.max(1, (tr.config?.intervalSec || 10)) * 1000;
   switch (tr.type) {
-    case "pir": return v === 1 ? 1 : 0; // marked = occurred
-    case "wir": return v === 0 ? 0 : 1; // marked = broken
+    case "pir": return v === 1 || touches(stateSpans(tr, "on", "off", endE), i * L, (i + 1) * L) ? 1 : 0; // marked = occurred
+    case "wir": return v === 0 || touches(stateSpans(tr, "off", "on", endE), i * L, (i + 1) * L) ? 0 : 1; // marked = broken
     default: return v ?? null; // moment types: value recorded at the end of the interval
   }
 }
@@ -168,7 +191,7 @@ export function summarize(tr, session, e = sessionMs(session)) {
     case "mts": {
       const { completed, finished, L } = intervalInfo(tr, e);
       const results = [];
-      for (let i = 0; i < completed; i++) results.push(intervalResult(tr, i));
+      for (let i = 0; i < completed; i++) results.push(intervalResult(tr, i, e));
       const scored = results.filter((r) => r != null);
       const yes = scored.filter((r) => r === 1).length;
       const missed = results.length - scored.length;
@@ -181,7 +204,7 @@ export function summarize(tr, session, e = sessionMs(session)) {
         details: [["Intervals scored", scored.length], [word, yes], ["% of intervals", p == null ? "—" : `${p}%`],
           ...(missed ? [["Missed (not scored)", missed]] : []),
           // Only whole intervals count. If the session ended part-way through one that was marked, say so.
-          ...(session.status === "done" && !finished && e % L > 0 && tr.iv?.[completed] != null && tr.type !== "mts"
+          ...(session.status === "done" && !finished && e % L > 0 && tr.type !== "mts" && intervalResult(tr, completed, e) === (tr.type === "pir" ? 1 : 0)
             ? [["Last interval (cut short by End)", `${tr.type === "pir" ? "Occurred" : "Stopped"} · not counted`]] : [])],
       };
     }
@@ -301,7 +324,7 @@ export function rawTable(tr, session) {
       const { completed, L } = intervalInfo(tr, e);
       const rows = [];
       for (let i = 0; i < completed; i++) {
-        const r = intervalResult(tr, i);
+        const r = intervalResult(tr, i, e);
         const v = tr.iv?.[i];
         let result;
         if (tr.type === "pir" || tr.type === "wir") result = r ? "Occurred" : "Did not occur";

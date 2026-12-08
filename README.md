@@ -29,6 +29,7 @@ A session runs several targets at once. Interval cue is a silent screen-edge fla
 | `js/summary.js` | Pure calculations (rates, %, IRT, intervals, DBR, raw tables) shared by everything |
 | `js/export.js` | Excel workbook + share sheet / email |
 | `js/graphs.js` | Phase 2 graphs |
+| `js/xlsxcharts.js` | Native, editable Excel charts (adds chart XML to the ExcelJS file with JSZip) |
 | `js/db.js`, `js/model.js`, `js/ui.js` | Storage + backup/restore, data types and defaults, DOM helpers |
 | `tests/` | `node --test tests/` |
 | `docs/AMANDA.md` | One-page how-to for users |

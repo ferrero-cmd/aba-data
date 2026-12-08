@@ -249,3 +249,19 @@ export function activeMs(session, now = Date.now()) {
 
 export const isRunning = (session) =>
   session.status === "active" && (session.segments || []).some((s) => s.e == null);
+
+// ---------- backup reminder ----------
+// Due when there's data the last backup doesn't have and it's been a while: never backed up once there are
+// 3 finished sessions (or the first is a week old), else 14 days since the last backup. "Later" snoozes it.
+export const BACKUP_DAYS = 14;
+export function backupDue(settings, sessions, clients = [], now = Date.now()) {
+  const DAY = 86400000;
+  if ((settings.backupSnoozeUntil || 0) > now) return false;
+  const done = sessions.filter((s) => s.status === "done");
+  if (!done.length) return false;
+  const last = settings.lastBackupAt || 0;
+  const changed = [...sessions, ...clients].some((x) => (x.updatedAt || 0) > last);
+  if (!changed) return false;
+  if (!last) return done.length >= 3 || now - Math.min(...done.map((s) => s.startedAt)) > 7 * DAY;
+  return now - last > BACKUP_DAYS * DAY;
+}

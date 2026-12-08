@@ -1,7 +1,7 @@
 // Live data collection (one big tile per target) and the finished-session summary.
 import * as db from "./db.js";
 import { abcBehaviors, abcOptions, activeMs, DBR_ITEMS, initials, isRunning, INTERVAL_TYPES, parseOption, targetSpec, TYPES } from "./model.js";
-import { durationOpen, fmtClock, fmtDate, fmtTime, intervalInfo, latencyOpen, periodAt, sessionMs, summarize } from "./summary.js";
+import { durationOpen, fmtClock, fmtDate, fmtTime, intervalInfo, intervalResult, latencyOpen, periodAt, sessionMs, stateOn, summarize } from "./summary.js";
 import { celebrate, confirmSheet, flash, h, icon, sheet, toast } from "./ui.js";
 
 // ======================================================================
@@ -21,10 +21,12 @@ export async function liveSession(root, id, { go, settings, guard }) {
   session.periodLog ??= [];
   const period = () => periodAt(session, e());
 
-  function addEvent(i, ev, label) {
+  // When and in which period something happened. Sheets (ABC, DBR) take this when they open, so a
+  // minute spent picking chips doesn't move the entry into a later interval or period.
+  const stamp = () => { const p = period(); return { t: Date.now(), e: e(), ...(p ? { p } : {}) }; };
+  function addEvent(i, ev, label, at = stamp()) {
     const tr = session.trackers[i];
-    const p = period();
-    tr.events.push({ t: Date.now(), e: e(), ...(p ? { p } : {}), ...ev });
+    tr.events.push({ ...at, ...ev });
     pushUndo({ i, kind: "ev", label: `${label} · ${tr.name}` });
   }
   function setInterval_(i, idx, value, label) {
@@ -55,6 +57,12 @@ export async function liveSession(root, id, { go, settings, guard }) {
   const clock = h("div", { class: "live-clock" }, "0:00");
   const pauseBtn = h("button", { class: "pill-btn", onclick: togglePause });
   const undoBar = h("div", { class: "undo-bar" });
+  // Interval questions waiting for an answer on a card that's scrolled out of view: a pinned pill says so,
+  // and tapping it scrolls to the card. Kept as one element (only its text changes) so a tap never misses.
+  let dueTarget = null;
+  const duePill = h("button", { class: "due-pill", hidden: true, onclick: () => dueTarget?.scrollIntoView({ block: "center", behavior: "smooth" }) });
+  const undoSlot = h("div", { class: "undo-slot" });
+  undoBar.append(duePill, undoSlot);
   const periodRow = usePeriods ? h("div", { class: "period-row" }) : null;
 
   function renderPeriods() {
@@ -146,16 +154,51 @@ export async function liveSession(root, id, { go, settings, guard }) {
           if (btns.children[0] !== want[0]) btns.replaceChildren(...want);
         } };
       }
-      case "pir":
+      // PIR: tap marks this interval. "Still going" carries the behavior across intervals (each one it
+      // touches counts) until the tile is tapped again. WIR: tap when it stops, tap when it starts again;
+      // every interval the stop touches is broken, so one tap covers a long stop.
+      case "pir": {
+        const ring = ringEl();
+        const state = h("div", { class: "tile-state" });
+        const ongoing = () => stateOn(tr, "on", "off");
+        const carry = h("button", { class: "carry-btn", type: "button", onclick: (ev) => {
+          ev.stopPropagation();
+          if (intervalInfo(tr, e()).current == null || ongoing()) return;
+          addEvent(i, { k: "on" }, "still going");
+          bump(el);
+        } }, "Still going");
+        const el = h("div", { class: "tile t-pir tap", role: "button", tabindex: "0", onclick: () => {
+          const info = intervalInfo(tr, e());
+          if (info.current == null) return;
+          if (ongoing()) addEvent(i, { k: "off" }, "stopped");
+          else {
+            const marked = tr.iv?.[info.current] === 1;
+            setInterval_(i, info.current, marked ? null : 1, marked ? "clear" : "occurred");
+          }
+          bump(el);
+        } }, head, h("div", { class: "ring-wrap" }, ring.el, state), carry);
+        return { el, update(ms) {
+          const info = intervalInfo(tr, ms);
+          const s = summarize(tr, session, ms);
+          stat.textContent = s.metrics[0].value == null ? "" : `${s.metrics[0].value}%`;
+          if (info.finished) { ring.set(1, "✓"); state.textContent = `Done · ${info.completed} intervals`; el.classList.add("finished"); carry.hidden = true; return; }
+          ring.set(1 - info.remaining / info.L, `#${info.current + 1}`);
+          const on = ongoing();
+          const tapped = tr.iv?.[info.current] === 1;
+          const marked = on || intervalResult(tr, info.current, ms) === 1;
+          el.classList.toggle("marked", marked);
+          carry.hidden = on;
+          state.textContent = on ? "Ongoing ✓ — tap when it ends" : tapped ? "Occurred ✓ (tap to clear)" : marked ? "Occurred ✓" : "Tap if it happens";
+        } };
+      }
       case "wir": {
         const ring = ringEl();
         const state = h("div", { class: "tile-state" });
-        const el = h("button", { class: `tile t-${tr.type} tap`, onclick: () => {
-          const info = intervalInfo(tr, e());
-          if (info.current == null) return;
-          const marked = tr.type === "pir" ? tr.iv?.[info.current] === 1 : tr.iv?.[info.current] === 0;
-          const val = marked ? null : tr.type === "pir" ? 1 : 0;
-          setInterval_(i, info.current, val, marked ? "clear" : tr.type === "pir" ? "occurred" : "stopped");
+        const stopped = () => stateOn(tr, "off", "on");
+        const el = h("button", { class: "tile t-wir tap", onclick: () => {
+          if (intervalInfo(tr, e()).current == null) return;
+          if (stopped()) addEvent(i, { k: "on" }, "started again");
+          else addEvent(i, { k: "off" }, "stopped");
           bump(el);
         } }, head, h("div", { class: "ring-wrap" }, ring.el, state));
         return { el, update(ms) {
@@ -164,11 +207,10 @@ export async function liveSession(root, id, { go, settings, guard }) {
           stat.textContent = s.metrics[0].value == null ? "" : `${s.metrics[0].value}%`;
           if (info.finished) { ring.set(1, "✓"); state.textContent = `Done · ${info.completed} intervals`; el.classList.add("finished"); return; }
           ring.set(1 - info.remaining / info.L, `#${info.current + 1}`);
-          const marked = tr.type === "pir" ? tr.iv?.[info.current] === 1 : tr.iv?.[info.current] === 0;
-          el.classList.toggle("marked", marked);
-          state.textContent = tr.type === "pir"
-            ? (marked ? "Occurred ✓ (tap to clear)" : "Tap if it happens")
-            : (marked ? "Stopped ✗ (tap to clear)" : "Tap if it stops");
+          const off = stopped();
+          const broken = intervalResult(tr, info.current, ms) === 0;
+          el.classList.toggle("marked", off || broken);
+          state.textContent = off ? "Stopped ✗ — tap if it restarts" : broken ? "Back on — counts from next interval" : "Happening — tap if it stops";
         } };
       }
       case "mts":
@@ -294,6 +336,7 @@ export async function liveSession(root, id, { go, settings, guard }) {
   // Several can be picked when they happen together; they're saved as one entry.
   function abcSheet(i) {
     const tr = session.trackers[i];
+    const at = stamp();
     const own = abcBehaviors(tr);
     // Behaviors typed under "Other" during this session join the chips (this session only, not the target).
     tr.adhoc = tr.adhoc || [];
@@ -362,13 +405,14 @@ export async function liveSession(root, id, { go, settings, guard }) {
           toast(`Pick ${names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names.at(-1) : names[0]}`);
           return;
         }
-        addEvent(i, { k: "abc", a: parseOption(pick.a).label, b: bs.join(" + "), bs, c: pick.c, note: note.value.trim() }, "ABC");
+        addEvent(i, { k: "abc", a: parseOption(pick.a).label, b: bs.join(" + "), bs, c: pick.c, note: note.value.trim() }, "ABC", at);
         close();
         toast("ABC saved");
       } }, "Save ABC") });
   }
 
   function dbrSheet(i, after) {
+    const at = stamp();
     const vals = {};
     const rows = DBR_ITEMS.map((it) => {
       const wrap = h("div", { class: "dbr-scale" });
@@ -381,7 +425,7 @@ export async function liveSession(root, id, { go, settings, guard }) {
     sheet(period() ? `Rate · ${period()}` : "Rate this session", h("div", {}, ...rows), { className: "tall", footer: (close) =>
       h("button", { class: "btn big primary", onclick: () => {
         if (DBR_ITEMS.some((it) => vals[it.key] == null)) { toast("Rate all three"); return; }
-        addEvent(i, { k: "dbr", ...vals }, "DBR");
+        addEvent(i, { k: "dbr", ...vals }, "DBR", at);
         close();
         after?.();
       } }, after ? "Save & end session" : "Save rating") });
@@ -418,10 +462,13 @@ export async function liveSession(root, id, { go, settings, guard }) {
     if (confirmed) { finish(); return; }
     if (await confirmSheet("End session?", `Observation time ${fmtClock(e())}. Email it later from the client's Sessions tab.`, "End session")) finish();
   }
-  async function finishTo(to) {
-    const now = Date.now();
+  // at: when the session really ended (normally now; earlier when a forgotten session is ended at its last data).
+  async function finishTo(to, at = Date.now()) {
+    const now = at;
+    const endE = activeMs(session, now);
+    const p = periodAt(session, endE);
     session.trackers.forEach((tr) => {
-      if (tr.type === "duration" && durationOpen(tr)) tr.events.push({ t: now, e: e(), ...(period() ? { p: period() } : {}), k: "stop" });
+      if (tr.type === "duration" && durationOpen(tr)) tr.events.push({ t: now, e: endE, ...(p ? { p } : {}), k: "stop" });
     });
     const seg = session.segments.at(-1);
     if (seg && seg.e == null) seg.e = now;
@@ -443,8 +490,30 @@ export async function liveSession(root, id, { go, settings, guard }) {
     pauseBtn.replaceChildren(running ? icon.pause() : icon.play(), running ? "Pause" : "Resume");
     tiles.forEach((t) => t.update(ms));
     const u = session.undo.at(-1);
-    // The bottom bar only appears when there's something to undo.
-    undoBar.replaceChildren(...(u ? [h("button", { class: "undo-btn", onclick: undo }, icon.undo(), h("span", {}, "Undo ", h("b", {}, u.label)))] : []));
+    const undoKey = u ? `${session.undo.length}|${u.label}` : "";
+    if (undoSlot.dataset.key !== undoKey) {
+      undoSlot.dataset.key = undoKey;
+      undoSlot.replaceChildren(...(u ? [h("button", { class: "undo-btn", onclick: undo }, icon.undo(), h("span", {}, "Undo ", h("b", {}, u.label)))] : []));
+    }
+    drawDue();
+    // The bottom bar only appears when there's something in it.
+    undoBar.hidden = !u && duePill.hidden;
+  }
+  function drawDue() {
+    const top = (root.querySelector(".view.live > .topbar")?.getBoundingClientRect().bottom ?? 0) + 4;
+    const bottom = (undoBar.hidden ? window.innerHeight : undoBar.getBoundingClientRect().top) - 4;
+    const hiddenDue = tiles.map((t, i) => [t.el, i]).filter(([el]) => {
+      if (!el.classList.contains("pending")) return false;
+      const r = el.getBoundingClientRect();
+      return r.top < top || r.bottom > bottom;
+    });
+    dueTarget = hiddenDue[0]?.[0] || null;
+    duePill.hidden = !dueTarget;
+    if (!dueTarget) return;
+    const below = dueTarget.getBoundingClientRect().top > top;
+    const text = hiddenDue.length > 1 ? `${hiddenDue.length} intervals to answer` : `Answer ${session.trackers[hiddenDue[0][1]].name}`;
+    const label = `${text} ${below ? "↓" : "↑"}`;
+    if (duePill.textContent !== label) duePill.textContent = label;
   }
   function tick() {
     const ms = e();
@@ -473,6 +542,20 @@ export async function liveSession(root, id, { go, settings, guard }) {
   renderPeriods();
   refresh();
   const timer = setInterval(tick, 250);
+  checkForgotten();
+
+  // A session left running for an hour or more with nothing recorded was probably forgotten (e.g. left on
+  // overnight). Offer to end it at the last data so the observation time and rates stay right.
+  function checkForgotten() {
+    const last = session.updatedAt || session.startedAt;
+    if (!isRunning(session) || Date.now() - last < 60 * 60000) return;
+    const seg = session.segments.at(-1);
+    const at = Math.max(last, seg.s);
+    sheet("Still collecting?", (close) => h("div", { class: "stack" },
+      h("p", { class: "muted" }, `Nothing has been recorded since ${hm(last)}${isoDay(last) !== isoDay(Date.now()) ? ` on ${fmtDate(last)}` : ""}, but the clock is still running.`),
+      h("button", { class: "btn big primary", onclick: () => { close(); finishTo(null, at); } }, `End it at ${hm(at)}`),
+      h("button", { class: "btn big", onclick: close }, "Keep collecting")), { noClose: true });
+  }
 
   // Keep the screen on while collecting.
   let lock = null;
@@ -489,6 +572,7 @@ export async function liveSession(root, id, { go, settings, guard }) {
 }
 
 const hm = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const isoDay = (t) => new Date(t).toDateString();
 
 function ringEl() {
   const NS = "http://www.w3.org/2000/svg";
@@ -539,7 +623,7 @@ export async function sessionSummary(root, id, { go }) {
     }),
     h("button", { class: "link-btn danger", onclick: async () => {
       if (await confirmSheet("Delete this session?", "Its data will be removed from this phone. This can't be undone.", "Delete session", { danger: true })) {
-        await db.del("sessions", session.id);
+        await db.deleteSession(session.id);
         go(`#/c/${client.id}`, true);
       }
     } }, "Delete session")));

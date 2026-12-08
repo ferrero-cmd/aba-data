@@ -20,8 +20,8 @@ every future session is pre-loaded and the graphs line up over months.
 | Frequency | Tap the tile each time |
 | Duration | Tap when it starts, tap when it stops |
 | Latency | *Instruction given*, then *Responded* (or *No response*) |
-| Partial interval | Tap once if it happens during the interval |
-| Whole interval | Tap if the behavior stops during the interval |
+| Partial interval | Tap once if it happens during the interval. If it keeps going, tap **Still going** — every interval counts until you tap the tile when it stops |
+| Whole interval | Tap when the behavior stops, tap again when it starts — every interval it was stopped in is scored as not occurring |
 | MTS | When the screen edges flash, look up and tap **Yes / No** |
 | PLACHECK | When it flashes, set how many are engaged, **Save** |
 | Interval rating | When it flashes, tap a number |
@@ -29,14 +29,20 @@ every future session is pre-loaded and the graphs line up over months.
 | Compliance | Tap the result after each instruction |
 | DBR | Tap → rate the three items 0–10 (end of activity or session) |
 
+- If an interval question is waiting on a card that's scrolled off the screen, a green **Answer …** button
+  appears at the bottom — tap it to jump there.
 - **Undo** at the bottom reverses the last tap. **Pause** stops the clock and intervals.
 - Every tap is saved immediately. If the phone locks or the app closes, open it and tap the orange
   **Session in progress** banner.
 
 ## 4. Email it
-**End** → **Email Excel** → pick Outlook or Mail. The Excel file is attached. The subject
-(`Data Collection - K S`) is filled in by Mail; in Outlook it's already copied — long-press the subject
-line and **Paste**.
+**End** the session. Then on the client's **Sessions** tab tap **Select & email sessions…**, tick the
+sessions you want (unsent ones are ticked already) → **Email** → pick Outlook or Mail. The Excel file is
+attached. The subject (`Data Collection - K S`) is filled in by Mail; in Outlook it's already copied —
+long-press the subject line and **Paste**.
+
+Forgot to end a session? When you open it after an hour with nothing recorded, the app offers to end it at
+the last thing you recorded.
 
 ## 5. Graphs
 Client → **Graphs**. Each target has its own graph; choose the measure with the chips. Tap a point to see
@@ -45,5 +51,6 @@ don't connect across phases. Also: an ABC summary with a
 "possible function" hint.
 
 ## Back up
-Settings → **Back up…** now and then (save to Files/iCloud Drive or email it to yourself). **Restore**
-merges a backup into this phone — use it for a new phone.
+Settings → **Back up…** now and then — save it to Files/iCloud Drive or email it to yourself. The home screen reminds you after 14 days with new data, and Settings shows the last backup date. **Restore**
+merges a backup into this phone — use it for a new phone. Anything you deleted on this phone stays deleted
+unless you choose to bring it back.

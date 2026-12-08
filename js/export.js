@@ -64,10 +64,11 @@ function styleHeader(row) {
 const stripe = (row, j) => { if (j % 2) row.eachCell((c) => { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: SOFT } }; }); };
 const underline = (row) => row.eachCell((c) => { c.border = { bottom: { style: "thin", color: { argb: LINE } } }; });
 
-function autoWidth(ws, min = 10, max = 48) {
+// fromRow skips the title lines above the table, so a long title doesn't make column A huge.
+function autoWidth(ws, min = 10, max = 48, fromRow = 1) {
   ws.columns.forEach((col) => {
     let w = min;
-    col.eachCell({ includeEmpty: false }, (c) => { w = Math.max(w, String(c.value ?? "").length + 2); });
+    col.eachCell({ includeEmpty: false }, (c, row) => { if (row >= fromRow) w = Math.max(w, String(c.value ?? "").length + 2); });
     col.width = Math.min(max, w);
   });
 }
@@ -96,8 +97,7 @@ function rawSheets(wb, session, used, prefix = "") {
     styleHeader(t.addRow(columns));
     if (!rows.length) t.addRow(["No data recorded"]).font = { italic: true, color: { argb: "FF5D6A66" } };
     rows.forEach((r, j) => stripe(t.addRow(r), j));
-    autoWidth(t);
-    t.getColumn(1).width = Math.max(t.getColumn(1).width, 9);
+    autoWidth(t, 10, 48, 3);
     t.getRow(1).getCell(1).alignment = { wrapText: false };
   });
 }
@@ -193,7 +193,7 @@ export async function buildWorkbook(client, sessions, allSessions = sessions) {
       styleHeader(t.addRow(["Date", "Start", "Observed", "Result", ...metrics.map((m) => `${m.label}${m.unit && m.unit !== "%" ? ` (${m.unit.replace(/^\//, "per ")})` : m.unit === "%" ? " (%)" : ""}`)]));
       rows.forEach(({ s, sum }, k) => stripe(t.addRow([fmtDate(s.startedAt), fmtTime(s.startedAt).replace(/:\d\d(?=\s|$)/, ""), fmtClock(sessionMs(s)), sum.headline,
         ...metrics.map((m) => sum.metrics.find((x) => x.key === m.key)?.value ?? "")]), k));
-      autoWidth(t, 10, 30);
+      autoWidth(t, 10, 30, 3);
       t.getRow(1).getCell(1).alignment = { wrapText: false };
     }
 
