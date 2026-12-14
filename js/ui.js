@@ -234,12 +234,32 @@ export function download(blob, filename) {
   const a = h("a", { href: URL.createObjectURL(blob), download: filename });
   document.body.append(a);
   a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 40000);
+}
+
+// Android browsers won't share Excel or backup (.json) files, so there they're saved to Downloads.
+export const isAndroid = /Android/i.test(navigator.userAgent);
+
+// Shown after a file was saved to Downloads, with a button that opens a new email (mail links can't
+// attach files, so it's attached by hand). Resolves true if the button was tapped, false if closed.
+export function savedSheet({ title, file, message, subject }) {
+  return new Promise((resolve) => {
+    let opened = false;
+    sheet(title, (close) => h("div", { class: "stack" },
+      h("p", { class: "muted" }, message),
+      h("p", { class: "file-name" }, file.name),
+      h("button", { class: "btn big primary", type: "button", onclick: () => {
+        opened = true;
+        location.href = `mailto:?subject=${encodeURIComponent(subject)}`;
+        close();
+      } }, icon.mail(), "Open email")),
+    { onClose: () => resolve(opened) });
+  });
 }
 
 // Share a file through the iOS share sheet; falls back to downloading it.
 export async function shareFile(file, title) {
-  if (navigator.canShare?.({ files: [file] })) {
+  if (!isAndroid && navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title });
       return "shared";

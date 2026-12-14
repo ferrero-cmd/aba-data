@@ -85,6 +85,7 @@ h1, h2, h3 { letter-spacing: -.015em; }
 .center { text-align: center; }
 .stack { display: grid; gap: 12px; }
 .stack > * { min-width: 0; }
+.file-name { font-weight: 600; overflow-wrap: anywhere; }
 
 /* ---------- top bar ---------- */
 .topbar { display: flex; align-items: center; gap: 8px; min-height: 54px; }

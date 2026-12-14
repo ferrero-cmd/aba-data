@@ -1,7 +1,7 @@
 // Builds the Excel workbook for one or several sessions and hands it to the share sheet (Outlook / Mail).
 import { emailSubject, TYPES, targetSpec } from "./model.js";
 import { fmtClock, fmtDate, fmtTime, isoDate, rawTable, sessionMs, summarize } from "./summary.js";
-import { shareFile, toast } from "./ui.js";
+import { isAndroid, savedSheet, shareFile, toast } from "./ui.js";
 import { addCharts, GRAPH_SHEET, graphData, writeGraphSheets } from "./xlsxcharts.js";
 
 let excelP;
@@ -224,11 +224,18 @@ export async function buildWorkbook(client, sessions, allSessions = sessions) {
 }
 
 // Copy the subject (Outlook ignores it from the share sheet), then open the share sheet with the file.
+// Android can't share Excel files: save it to Downloads and have it attached to a new email by hand.
 export async function emailSessions(client, sessions, prepared, allSessions = sessions) {
   const subject = emailSubject(client);
-  navigator.clipboard?.writeText(subject).catch(() => {});
+  // Not on Android: its "copied" pop-up has a share button that sends only the subject, with no file.
+  if (!isAndroid) navigator.clipboard?.writeText(subject).catch(() => {});
   const file = prepared || (await buildWorkbook(client, sessions, allSessions));
   const result = await shareFile(file, subject);
+  if (isAndroid) {
+    const opened = await savedSheet({ title: "Excel file saved", file, subject,
+      message: "It's in your Downloads folder. Open a new email, then attach this file from Downloads:" });
+    return opened ? "downloaded" : "cancelled";
+  }
   if (result === "retry") toast("Ready — tap Email again");
   else if (result === "shared") toast(`Subject copied: ${subject}`, 3200);
   else if (result === "downloaded") {

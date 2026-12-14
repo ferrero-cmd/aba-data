@@ -3,7 +3,7 @@ import * as db from "./db.js";
 import { abcLists, BACKUP_DAYS, backupDue, CONFIG_FIELDS, migrateStars, initials, INTERVAL_TYPES, newClient, newTarget, parseOption, targetSpec, TYPES, uid, usageCounts } from "./model.js";
 import { liveSession, sessionSummary } from "./session.js";
 import { fmtDate, fmtTime, sessionMs, summarize, fmtClock } from "./summary.js";
-import { $, closeAllSheets, confirmSheet, download, field, h, hueFor, icon, listEditor, segmented, sheet, shareFile, toast } from "./ui.js";
+import { $, closeAllSheets, confirmSheet, download, field, h, hueFor, icon, isAndroid, listEditor, savedSheet, segmented, sheet, shareFile, toast } from "./ui.js";
 
 const root = $("#app");
 let cleanup = null;
@@ -80,7 +80,8 @@ const resumeBanner = (s, c, { showClient = true } = {}) =>
       h("div", { class: "small" }, `${fmtClock(sessionMs(s))} · tap to return`)), icon.chevron());
 
 // Calendar days, not 24-hour windows: a 4 PM session is "Yesterday" the next morning.
-// Back up everything to a file through the share sheet (Files, iCloud Drive, email…) and remember when.
+// Back up everything to a file through the share sheet (Files, iCloud Drive, email…), or to Downloads on
+// Android, and remember when.
 async function backupNow() {
   const data = await db.backup();
   const name = `ABA Data backup ${new Date().toISOString().slice(0, 10)}.json`;
@@ -91,7 +92,10 @@ async function backupNow() {
   settings.lastBackupAt = Date.now();
   delete settings.backupSnoozeUntil;
   await db.saveSettings(settings);
-  toast("Backup saved");
+  if (isAndroid) {
+    savedSheet({ title: "Backup saved", file, subject: name,
+      message: "It's in your Downloads folder, which is still on this phone. To keep a copy elsewhere, email it to yourself and attach this file:" });
+  } else toast("Backup saved");
   return true;
 }
 
@@ -107,7 +111,7 @@ function backupBanner() {
   const el = h("div", { class: "backup-banner" },
     h("div", { class: "grow" },
       h("b", {}, last ? `Last backup ${daysAgo(last)}` : "No backup yet"),
-      h("div", { class: "small" }, "Your data is only on this phone. Save a copy to Files or iCloud Drive.")),
+      h("div", { class: "small" }, `Your data is only on this phone. Save a copy ${isAndroid ? "and email it to yourself" : "to Files or iCloud Drive"}.`)),
     h("div", { class: "backup-actions" },
       h("button", { class: "btn small primary", onclick: async () => { if (await backupNow()) el.remove(); } }, "Back up"),
       h("button", { class: "btn small ghost", onclick: async () => {
@@ -688,18 +692,18 @@ async function settingsView() {
     ),
     h("section", { class: "card stack" },
       h("h2", { class: "card-title" }, "Backup"),
-      h("p", { class: "muted small" }, "All data lives only on this phone. Save a backup now and then (to Files, iCloud Drive or your email) so a lost phone doesn't lose your data. Restoring merges — nothing on this phone is overwritten by older data."),
+      h("p", { class: "muted small" }, `All data lives only on this phone. Save a backup now and then ${isAndroid ? "and email it to yourself" : "(to Files, iCloud Drive or your email)"} so a lost phone doesn't lose your data. Restoring merges — nothing on this phone is overwritten by older data.`),
       lastBackupLine,
       h("button", { class: "btn big primary", onclick: async () => { if (await backupNow()) drawLastBackup(); } }, "Back up…"),
       h("button", { class: "btn big", onclick: () => fileInput.click() }, "Restore from backup…"),
       fileInput,
-      h("p", { class: "muted small" }, info.persisted ? "✓ Storage is protected from automatic clean-up." : "Tip: add ABA Data to your Home Screen so iOS keeps its data."),
+      h("p", { class: "muted small" }, info.persisted ? "✓ Storage is protected from automatic clean-up." : `Tip: add ABA Data to your Home Screen so ${isAndroid ? "Android" : "iOS"} keeps its data.`),
     ),
     h("section", { class: "card stack" },
       h("h2", { class: "card-title" }, "Privacy"),
       h("p", { class: "muted small" }, "Clients are identified by initials only. Nothing is sent anywhere — no accounts, no servers, no analytics. Data leaves the phone only when you email an Excel file or save a backup."),
     ),
-    h("p", { class: "muted small center" }, "ABA Data · v", h("span", { id: "app-version" }, "1.10"))));
+    h("p", { class: "muted small center" }, "ABA Data · v", h("span", { id: "app-version" }, "1.11"))));
 }
 
 // ======================================================================
