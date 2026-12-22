@@ -1,7 +1,7 @@
 // ABA Data — router and the client / target / settings screens.
 import * as db from "./db.js";
-import { abcLists, BACKUP_DAYS, backupDue, CONFIG_FIELDS, migrateStars, initials, INTERVAL_TYPES, newClient, newTarget, parseOption, targetSpec, TYPES, uid, usageCounts } from "./model.js";
-import { liveSession, sessionSummary } from "./session.js";
+import { abcLists, BACKUP_DAYS, backupDue, CONFIG_FIELDS, fmtLength, migrateStars, initials, INTERVAL_TYPES, intervalsLength, newClient, newTarget, parseOption, targetSpec, TYPES, uid, usageCounts } from "./model.js";
+import { liveSession, sessionSummary, timerPicker } from "./session.js";
 import { fmtDate, fmtTime, sessionMs, summarize, fmtClock } from "./summary.js";
 import { $, closeAllSheets, confirmSheet, download, field, h, hueFor, icon, isAndroid, listEditor, savedSheet, segmented, sheet, shareFile, toast } from "./ui.js";
 
@@ -77,7 +77,7 @@ const avatar = (c, big = false) =>
 const resumeBanner = (s, c, { showClient = true } = {}) =>
   h("button", { class: "resume-banner", onclick: () => go(`#/s/${s.id}`) },
     h("span", { class: "live-dot" }), h("div", { class: "grow" }, h("b", {}, showClient ? `Session in progress · ${initials(c)}` : "Session in progress"),
-      h("div", { class: "small" }, `${fmtClock(sessionMs(s))} · tap to return`)), icon.chevron());
+      h("div", { class: "small" }, `${fmtClock(sessionMs(s))}${s.limitMs != null && sessionMs(s) >= s.limitMs ? ` · ${fmtLength(s.limitMs)} timer is up` : ""} · tap to return`)), icon.chevron());
 
 // Calendar days, not 24-hour windows: a 4 PM session is "Yesterday" the next morning.
 // Back up everything to a file through the share sheet (Files, iCloud Drive, email…), or to Downloads on
@@ -583,11 +583,22 @@ function startSessionSheet(client) {
   const picked = new Set(live.map((t) => t.id));
   let periodName = null;
   const list = h("div", {});
+  // Targets that all have a set number of intervals already fix the length, so there's nothing to pick.
+  const timer = h("div", { class: "stack" });
+  const picker = timerPicker();
+  const chosenTargets = () => client.targets.filter((t) => !t.archived && picked.has(t.id));
+  const drawTimer = () => {
+    const auto = intervalsLength(chosenTargets());
+    timer.replaceChildren(
+      h("div", { class: "field-label" }, "Session timer ", h("span", { class: "muted small" }, auto ? "" : "(optional — asks if you want to keep going when it's up)")),
+      auto ? h("p", { class: "muted small" }, `Your intervals take ${fmtLength(auto)}. You'll be asked if you want to keep going when they're done.`) : picker.el);
+  };
   const drawList = () => {
+    drawTimer();
     const targets = client.targets.filter((t) => !t.archived);
     list.replaceChildren(
       targets.length ? h("div", { class: "list-card" }, ...targets.map((t) => h("label", { class: "check-row" },
-        h("input", { type: "checkbox", checked: picked.has(t.id), onchange: (ev) => { ev.target.checked ? picked.add(t.id) : picked.delete(t.id); } }),
+        h("input", { type: "checkbox", checked: picked.has(t.id), onchange: (ev) => { ev.target.checked ? picked.add(t.id) : picked.delete(t.id); drawTimer(); } }),
         h("span", { class: `type-dot t-${t.type}` }),
         h("div", { class: "grow" }, h("div", { class: "target-name" }, t.name), h("div", { class: "muted small" }, targetSpec(t))))))
         : h("p", { class: "muted" }, "This client has no targets yet."),
@@ -602,15 +613,19 @@ function startSessionSheet(client) {
   sheet(`Start · ${initials(client)}`, (close) => h("div", { class: "stack" },
     h("div", { class: "field-label" }, "Collect data on"),
     list,
+    timer,
     client.periods ? [h("div", { class: "field-label" }, "Period / activity ", h("span", { class: "muted small" }, "(optional — switch any time during the session)")), periods] : null,
     h("button", { class: "btn big primary sticky-action", onclick: async () => {
-      const chosen = client.targets.filter((t) => !t.archived && picked.has(t.id));
+      const chosen = chosenTargets();
       if (!chosen.length) { toast("Pick at least one target"); return; }
+      const limitMs = intervalsLength(chosen) ?? picker.value();
+      if (limitMs === undefined) return;
       const now = Date.now();
       const s = {
         id: uid(), clientId: client.id, status: "active", startedAt: now, endedAt: null,
         observer: settings.observer || "", notes: "",
         segments: [{ s: now }],
+        limitMs,
         periodLog: periodName ? [{ e: 0, t: now, name: periodName }] : [],
         trackers: chosen.map((t) => ({ targetId: t.id, name: t.name, type: t.type, config: { ...t.config }, definition: t.definition || "", events: [], iv: {} })),
         undo: [],
@@ -703,7 +718,7 @@ async function settingsView() {
       h("h2", { class: "card-title" }, "Privacy"),
       h("p", { class: "muted small" }, "Clients are identified by initials only. Nothing is sent anywhere — no accounts, no servers, no analytics. Data leaves the phone only when you email an Excel file or save a backup."),
     ),
-    h("p", { class: "muted small center" }, "ABA Data · v", h("span", { id: "app-version" }, "1.11"))));
+    h("p", { class: "muted small center" }, "ABA Data · v", h("span", { id: "app-version" }, "1.12"))));
 }
 
 // ======================================================================

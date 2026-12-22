@@ -18,6 +18,7 @@ session, tap tiles to record, then email a formatted Excel file. Client profiles
 | Other | ABC (tap-chips), Compliance (complied / after prompt / did not), Direct Behavior Rating (AE / DB / RS, 0–10) |
 
 A session runs several targets at once. Interval cue is a silent screen-edge flash. Pause excludes time from every measure.
+An optional session timer (`session.limitMs`) flashes and asks whether to keep going; it never ends the session itself.
 
 ## Files
 

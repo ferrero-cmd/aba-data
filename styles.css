@@ -322,6 +322,21 @@ details.more summary { color: var(--muted); padding: 14px 4px; font-weight: 600;
 .live-head { text-align: center; margin: 2px 0 10px; }
 .live-clock { font-size: 54px; font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1.05; }
 .live-sub { font-size: 13px; }
+.timer-btn { border: 1px solid var(--line); background: var(--surface); color: var(--muted); border-radius: 999px; min-height: 36px;
+  padding: 6px 16px; margin-top: 8px; font: inherit; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.timer-picker { display: grid; gap: 10px; }
+.timer-picker .input[hidden] { display: none; }
+/* Time's up: covers the header and clock, never the tiles at the top of the page. */
+.timeup {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 8; background: var(--run-soft); border-bottom: 3px solid var(--run); box-shadow: var(--shadow);
+  padding: calc(env(safe-area-inset-top) + 12px) 16px 12px; display: grid; gap: 10px; animation: timeup-in .2s ease-out;
+}
+.timeup[hidden] { display: none; }
+@keyframes timeup-in { from { transform: translateY(-100%); } }
+.timeup-text { text-align: center; line-height: 1.3; }
+.timeup-text b { display: block; font-size: 20px; }
+.timeup-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 480px; width: 100%; margin: 0 auto; }
+.timeup-btns .btn { width: 100%; font-variant-numeric: tabular-nums; }
 #app.paused .live-clock { color: var(--faint); animation: blink 1.4s steps(2) infinite; }
 @keyframes blink { 50% { opacity: .35; } }
 .period-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px 14px; padding: 2px 16px; scroll-snap-type: x proximity; }
@@ -433,6 +448,8 @@ details.more summary { color: var(--muted); padding: 14px 4px; font-weight: 600;
 /* interval cue: silent edge glow */
 #flash { position: fixed; inset: 0; pointer-events: none; z-index: 30; opacity: 0; box-shadow: inset 0 0 0 10px var(--accent), inset 0 0 90px 10px color-mix(in srgb, var(--accent) 55%, transparent); }
 #flash.on { animation: flash 1.1s ease-out; }
+#flash.alarm { --accent: var(--run); }
+#flash.alarm.on { animation-iteration-count: 3; }
 @keyframes flash { 0% { opacity: 0; } 12% { opacity: 1; } 30% { opacity: .5; } 45% { opacity: 1; } 100% { opacity: 0; } }
 
 /* ABC / DBR sheets */

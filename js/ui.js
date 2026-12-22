@@ -213,13 +213,15 @@ export function segmented(options, value, onchange, cls = "") {
   return wrap;
 }
 
-// Brief full-screen edge glow, used as the interval cue (silent).
-export function flash() {
+// Brief full-screen edge glow, used as the interval cue (silent). flash("alarm") is the session timer's:
+// orange and three pulses, so it isn't mistaken for an interval.
+export function flash(kind = "") {
   const f = $("#flash");
   if (!f) return;
-  f.classList.remove("on");
+  f.classList.remove("on", "alarm");
   void f.offsetWidth; // restart the animation
   f.classList.add("on");
+  if (kind) f.classList.add(kind);
 }
 
 // Avatar colour from the school initial so a school's clients share a colour.
