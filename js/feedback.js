@@ -39,15 +39,19 @@ export function watchFeedback() {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") flushFeedback(); });
 }
 
+const HINTS = {
+  bug: "What were you doing, what happened, and what did you expect to happen?",
+  idea: "What would you like to do, and when would it help?",
+};
 let draft = { kind: "bug", note: "" }; // kept if the sheet is closed by accident
 export async function feedbackSheet(screen, observer = "") {
   const at = Date.now();
   const queued = (await waiting()).length;
-  const note = h("textarea", { class: "input", rows: 4, maxlength: 4000, value: draft.note, placeholder: "What happened, or what would help?",
+  const note = h("textarea", { class: "input", rows: 4, maxlength: 4000, value: draft.note, placeholder: HINTS[draft.kind],
     oninput: () => { draft.note = note.value; } });
   const name = h("input", { class: "input", maxlength: 60, value: observer, autocomplete: "off" });
   sheet("Send feedback", (close) => h("div", { class: "stack" },
-    segmented([["bug", "Something's wrong"], ["idea", "Idea"]], draft.kind, (v) => { draft.kind = v; }),
+    segmented([["bug", "Something's wrong"], ["idea", "Idea"]], draft.kind, (v) => { draft.kind = v; note.placeholder = HINTS[v]; }),
     note,
     h("p", { class: "feedback-warn" }, "Please don't include student names or initials."),
     field("Your name (optional)", name),
