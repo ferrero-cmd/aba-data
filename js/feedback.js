@@ -57,11 +57,11 @@ export async function feedbackSheet(screen, observer = "") {
   const drawShot = () => {
     const jpeg = draft.shot && shotJpeg(draft.shot);
     shotBox.replaceChildren(...(jpeg ? [
-      h("button", { class: "shot-thumb", type: "button", onclick: () => edit(draft.shot), "aria-label": "Edit screenshot" }, h("img", { src: jpeg, alt: "Your screenshot" })),
+      h("button", { class: "shot-thumb", type: "button", onclick: () => edit(draft.shot), "aria-label": "Edit photo" }, h("img", { src: jpeg, alt: "Your photo" })),
       h("div", { class: "shot-btns" },
         h("button", { class: "btn small", type: "button", onclick: () => edit(draft.shot) }, "Cover more"),
         h("button", { class: "btn small ghost", type: "button", onclick: () => { draft.shot = null; drawShot(); } }, "Remove"))]
-      : [h("button", { class: "btn dashed", type: "button", onclick: add }, icon.plus(), "Add a screenshot")]));
+      : [h("button", { class: "btn dashed", type: "button", onclick: add }, icon.plus(), "Add a photo")]));
   };
   const edit = async (shot) => {
     const edited = await redact(shot);
@@ -84,7 +84,7 @@ export async function feedbackSheet(screen, observer = "") {
     shotBox,
     h("p", { class: "feedback-warn" }, "Please don't include student names or initials."),
     field("Your name (optional)", name),
-    h("p", { class: "muted small" }, "Sends your note, name, the time, this screen's name, the app version and your phone type, plus the screenshot if you add one. The app never adds client or session data."),
+    h("p", { class: "muted small" }, "Sends your note, name, the time, this screen's name, the app version and your phone type, plus the photo if you add one. The app never adds client or session data."),
     queued ? h("p", { class: "muted small" }, `${queued} earlier note${queued === 1 ? "" : "s"} still waiting to send.`) : null,
     h("button", { class: "btn big primary", type: "button", onclick: async () => {
       if (!note.value.trim()) { toast("Type a note first"); note.focus(); return; }
