@@ -1,5 +1,6 @@
 // Live data collection (one big tile per target) and the finished-session summary.
 import * as db from "./db.js";
+import { feedbackOn, feedbackSheet } from "./feedback.js";
 import { abcBehaviors, abcOptions, activeMs, DBR_ITEMS, fmtLength, initials, intervalsLength, isRunning, INTERVAL_TYPES, parseOption, recordedAfter, targetSpec, TYPES, wallAt } from "./model.js";
 import { durationOpen, fmtClock, fmtDate, fmtTime, intervalInfo, intervalResult, latencyOpen, periodAt, sessionMs, stateOn, summarize } from "./summary.js";
 import { celebrate, confirmSheet, flash, h, icon, sheet, toast } from "./ui.js";
@@ -635,7 +636,9 @@ export async function liveSession(root, id, { go, settings, guard }) {
       h("div", { class: "grow" }),
       pauseBtn,
       h("button", { class: "pill-btn danger", onclick: () => endSession() }, icon.stop(), "End")),
-    h("div", { class: "live-head" }, clock, h("div", { class: "live-sub muted" }, `Started ${fmtTime(session.startedAt)}`), timerBtn),
+    h("div", { class: "live-head" }, clock, h("div", { class: "live-sub muted" }, `Started ${fmtTime(session.startedAt)}`),
+      h("div", { class: "live-btns" }, timerBtn,
+        feedbackOn() ? h("button", { class: "timer-btn", type: "button", onclick: () => feedbackSheet("Live session", settings.observer) }, "Feedback") : null)),
     periodRow,
     grid,
     timeUpBar,

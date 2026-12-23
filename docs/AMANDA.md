@@ -61,3 +61,8 @@ don't connect across phases. Also: an ABC summary with a
 Settings → **Back up…** now and then — save it to Files/iCloud Drive or email it to yourself. The home screen reminds you after 14 days with new data, and Settings shows the last backup date. **Restore**
 merges a backup into this phone — use it for a new phone. Anything you deleted on this phone stays deleted
 unless you choose to bring it back.
+
+## Send feedback
+Found a bug or have an idea? Tap **Feedback** under the clock during a session, or Settings → **Send
+feedback…**. The session keeps running while you type. With no signal the note waits on the phone and sends
+itself later. Please don't type student names or initials.

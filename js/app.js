@@ -1,6 +1,7 @@
 // ABA Data — router and the client / target / settings screens.
 import * as db from "./db.js";
-import { abcLists, BACKUP_DAYS, backupDue, CONFIG_FIELDS, fmtLength, migrateStars, initials, INTERVAL_TYPES, intervalsLength, newClient, newTarget, parseOption, targetSpec, TYPES, uid, usageCounts } from "./model.js";
+import { feedbackOn, feedbackSheet, watchFeedback } from "./feedback.js";
+import { abcLists, APP_VERSION, BACKUP_DAYS, backupDue, CONFIG_FIELDS, fmtLength, migrateStars, initials, INTERVAL_TYPES, intervalsLength, newClient, newTarget, parseOption, targetSpec, TYPES, uid, usageCounts } from "./model.js";
 import { liveSession, sessionSummary, timerPicker } from "./session.js";
 import { fmtDate, fmtTime, sessionMs, summarize, fmtClock } from "./summary.js";
 import { $, closeAllSheets, confirmSheet, download, field, h, hueFor, icon, isAndroid, listEditor, savedSheet, segmented, sheet, shareFile, toast } from "./ui.js";
@@ -714,11 +715,15 @@ async function settingsView() {
       fileInput,
       h("p", { class: "muted small" }, info.persisted ? "✓ Storage is protected from automatic clean-up." : `Tip: add ABA Data to your Home Screen so ${isAndroid ? "Android" : "iOS"} keeps its data.`),
     ),
+    feedbackOn() ? h("section", { class: "card stack" },
+      h("h2", { class: "card-title" }, "Feedback"),
+      h("p", { class: "muted small" }, "Found a bug or have an idea? There's a Feedback button during sessions too."),
+      h("button", { class: "btn big", onclick: () => feedbackSheet("Settings", settings.observer) }, "Send feedback…")) : null,
     h("section", { class: "card stack" },
       h("h2", { class: "card-title" }, "Privacy"),
-      h("p", { class: "muted small" }, "Clients are identified by initials only. Nothing is sent anywhere — no accounts, no servers, no analytics. Data leaves the phone only when you email an Excel file or save a backup."),
+      h("p", { class: "muted small" }, "Clients are identified by initials only. Client and session data is never sent anywhere — no accounts, no analytics. It leaves the phone only when you email an Excel file or save a backup.", feedbackOn() ? " Feedback you choose to send goes to the app's developer." : ""),
     ),
-    h("p", { class: "muted small center" }, "ABA Data · v", h("span", { id: "app-version" }, "1.12"))));
+    h("p", { class: "muted small center" }, "ABA Data · v", h("span", { id: "app-version" }, APP_VERSION))));
 }
 
 // ======================================================================
@@ -759,6 +764,7 @@ async function boot() {
   }, { passive: false });
   window.addEventListener("hashchange", route);
   await route();
+  watchFeedback();
   // Offline cache everywhere except local development (add ?sw to test it locally).
   const dev = ["localhost", "127.0.0.1"].includes(location.hostname) && !location.search.includes("sw");
   if ("serviceWorker" in navigator && location.protocol !== "file:" && !dev) {

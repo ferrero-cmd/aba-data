@@ -1,0 +1,15 @@
+# Setup steps: docs/FEEDBACK.md. The secrets GITHUB_TOKEN and GITHUB_REPO are set in Cloudflare, never here.
+name = "aba-feedback"
+main = "src/index.js"
+compatibility_date = "2026-09-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+ALLOWED_ORIGIN = "https://ferrero-cmd.github.io"
+
+# At most 10 notes a minute from one connection.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
