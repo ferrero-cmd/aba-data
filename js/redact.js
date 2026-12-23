@@ -53,7 +53,7 @@ export function shotJpeg(shot) {
 export function redact(shot) {
   return new Promise((resolve) => {
     const boxes = shot.boxes.map((b) => [...b]);
-    const canvas = h("canvas", { class: "redact-canvas", width: shot.base.width, height: shot.base.height, role: "img", "aria-label": "Your screenshot. Drag to cover part of it." });
+    const canvas = h("canvas", { class: "redact-canvas", width: shot.base.width, height: shot.base.height, role: "img", "aria-label": "Your photo. Drag to cover part of it." });
     const undo = h("button", { class: "btn", type: "button", onclick: () => { boxes.pop(); draw(); } }, icon.undo(), "Undo");
     let live = null;
     const draw = () => { paint(canvas, { base: shot.base, boxes: live ? [...boxes, live] : boxes }); undo.disabled = !boxes.length; };
