@@ -122,3 +122,30 @@ test("backup reminder: only when there's unsaved data and it's been a while", as
   assert.equal(backupDue({ lastBackupAt: now - 5 * DAY }, done(5, 2), [], now), false); // recent enough
   assert.equal(backupDue({ lastBackupAt: now - 20 * DAY, backupSnoozeUntil: now + DAY }, done(5, 2), [], now), false); // Later
 });
+
+test("session timer: length comes from the intervals only when every target has a set number", async () => {
+  const { intervalsLength, fmtLength } = await import("../js/model.js");
+  const iv = (intervalSec, intervalCount) => ({ type: "mts", config: { intervalSec, intervalCount } });
+  assert.equal(intervalsLength([iv(15, 40), iv(60, 5)]), 600000); // the longest
+  assert.equal(intervalsLength([iv(15, 40), iv(60, 0)]), null);
+  assert.equal(intervalsLength([iv(15, 40), { type: "frequency", config: {} }]), null);
+  assert.equal(intervalsLength([]), null);
+  assert.deepEqual([1800000, 3600000, 7200000, 5400000, 200000].map(fmtLength), ["30 min", "1 hour", "2 hours", "1 h 30 min", "3:20"]);
+});
+
+test("session timer: when the time ran out, skipping pauses, and what counts as recorded after it", async () => {
+  const { wallAt, recordedAfter } = await import("../js/model.js");
+  const s = { segments: [{ s: 1000, e: 11000 }, { s: 50000 }], trackers: [] };
+  assert.equal(wallAt(s, 10000, 90000), 11000);
+  assert.equal(wallAt(s, 15000, 90000), 55000);
+  assert.equal(wallAt(s, 15000, 52000), null);
+  const after = (tr, extra = {}) => recordedAfter({ trackers: [{ events: [], iv: {}, config: { intervalSec: 10 }, ...tr }], ...extra }, 60000);
+  assert.equal(after({ type: "frequency", events: [ev("tap", 60000)] }), false);
+  assert.equal(after({ type: "frequency", events: [ev("tap", 60001)] }), true);
+  assert.equal(after({ type: "dbr", events: [ev("dbr", 70000)] }), false);
+  assert.equal(after({ type: "mts", iv: { 5: 1 } }), false); // answer to the last interval, tapped after time
+  assert.equal(after({ type: "mts", iv: { 6: 1 } }), true);
+  assert.equal(after({ type: "pir", iv: { 5: 1 } }), false);
+  assert.equal(after({ type: "pir", iv: { 6: 1 } }), true);
+  assert.equal(after({ type: "frequency" }, { periodLog: [{ e: 61000, name: "Math" }] }), true);
+});

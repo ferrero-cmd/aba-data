@@ -15,6 +15,13 @@ every future session is pre-loaded and the graphs line up over months.
 ## 3. Take data
 **Start session** → untick anything you're not collecting today → **Start now**.
 
+**Session timer (optional):** pick 15 min, 30 min, 1 hour… before you start. When the time is up the screen
+flashes orange and asks if you want to keep going: tap **Keep going** or **End**. You can still tap the
+tiles while it's asking. If nothing was recorded after the time ran out, the session is saved at exactly
+that length. To add or change a timer during a session, tap the button under the clock. Pausing pauses
+the timer too. If all your targets have a set number of intervals, there's nothing to pick — you're asked
+when the intervals are done. The flash only shows while the app is open on the screen.
+
 | Tile | What to do |
 |---|---|
 | Frequency | Tap the tile each time |

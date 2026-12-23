@@ -250,6 +250,47 @@ export function activeMs(session, now = Date.now()) {
 export const isRunning = (session) =>
   session.status === "active" && (session.segments || []).some((s) => s.e == null);
 
+// ---------- session timer ----------
+// session.limitMs is how long the session is meant to last, in session time (pauses don't use it up).
+// When it's reached the live screen asks whether to keep going; the session never ends by itself.
+
+// If every target has a set number of intervals, the session already has a length: the longest of them.
+export function intervalsLength(targets) {
+  if (!targets.length || !targets.every((t) => INTERVAL_TYPES.has(t.type) && t.config?.intervalCount > 0)) return null;
+  return Math.max(...targets.map((t) => t.config.intervalSec * t.config.intervalCount)) * 1000;
+}
+
+export function fmtLength(ms) {
+  const s = Math.round(ms / 1000);
+  if (s % 60) return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  const m = s / 60, hr = Math.floor(m / 60);
+  if (!hr) return `${m} min`;
+  return m % 60 ? `${hr} h ${m % 60} min` : `${hr} hour${hr === 1 ? "" : "s"}`;
+}
+
+// The wall-clock moment the session's time reached ms, or null if it hasn't yet.
+export function wallAt(session, ms, now = Date.now()) {
+  let left = ms;
+  for (const seg of session.segments || []) {
+    const len = (seg.e ?? now) - seg.s;
+    if (left <= len) return seg.s + left;
+    left -= len;
+  }
+  return null;
+}
+
+// Was anything recorded past ms of session time? A DBR rates the whole session, so it doesn't count.
+export function recordedAfter(session, ms) {
+  if ((session.periodLog || []).some((p) => p.e > ms)) return true;
+  return session.trackers.some((tr) => {
+    if (tr.type === "dbr") return false;
+    if ((tr.events || []).some((ev) => ev.e > ms)) return true;
+    const L = (tr.config?.intervalSec || 10) * 1000;
+    // PIR/WIR marks are made during the interval, the other types are answered once it's over.
+    return Object.keys(tr.iv || {}).some((i) => (MOMENT_TYPES.has(tr.type) ? (Number(i) + 1) * L > ms : Number(i) * L >= ms));
+  });
+}
+
 // ---------- backup reminder ----------
 // Due when there's data the last backup doesn't have and it's been a while: never backed up once there are
 // 3 finished sessions (or the first is a week old), else 14 days since the last backup. "Later" snoozes it.

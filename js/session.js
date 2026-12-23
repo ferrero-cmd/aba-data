@@ -1,8 +1,39 @@
 // Live data collection (one big tile per target) and the finished-session summary.
 import * as db from "./db.js";
-import { abcBehaviors, abcOptions, activeMs, DBR_ITEMS, initials, isRunning, INTERVAL_TYPES, parseOption, targetSpec, TYPES } from "./model.js";
+import { abcBehaviors, abcOptions, activeMs, DBR_ITEMS, fmtLength, initials, intervalsLength, isRunning, INTERVAL_TYPES, parseOption, recordedAfter, targetSpec, TYPES, wallAt } from "./model.js";
 import { durationOpen, fmtClock, fmtDate, fmtTime, intervalInfo, intervalResult, latencyOpen, periodAt, sessionMs, stateOn, summarize } from "./summary.js";
 import { celebrate, confirmSheet, flash, h, icon, sheet, toast } from "./ui.js";
+
+// ======================================================================
+// Session timer picker (start sheet, and the timer button during a session)
+// ======================================================================
+// Lengths are for the whole session, so only ones past the time already elapsed are offered.
+// value() → ms, null for no timer, or undefined (after a toast) if the custom minutes aren't usable.
+const TIMER_MINUTES = [15, 30, 45, 60, 120];
+const MAX_TIMER_MINUTES = 600;
+export function timerPicker(current = null, elapsed = 0) {
+  const presets = TIMER_MINUTES.map((m) => m * 60000).filter((ms) => ms > elapsed);
+  let pick = current == null || presets.includes(current) ? current : "custom";
+  const minutes = h("input", { class: "input", type: "number", inputmode: "numeric", min: 1, max: MAX_TIMER_MINUTES,
+    placeholder: "Minutes", "aria-label": "Session length in minutes", value: pick === "custom" ? Math.ceil(current / 60000) : null });
+  const chips = h("div", { class: "chips wrap" });
+  const draw = () => {
+    chips.replaceChildren(...[[null, "No timer"], ...presets.map((ms) => [ms, fmtLength(ms)]), ["custom", "Other"]].map(([v, label]) =>
+      h("button", { class: `chip ${pick === v ? "on" : ""}`, type: "button", "aria-pressed": pick === v ? "true" : "false",
+        onclick: () => { pick = v; draw(); if (v === "custom") minutes.focus(); } }, label)));
+    minutes.hidden = pick !== "custom";
+  };
+  draw();
+  return { el: h("div", { class: "timer-picker" }, chips, minutes), value() {
+    if (pick !== "custom") return pick;
+    const min = Math.floor(elapsed / 60000) + 1;
+    const n = Math.round(Number(minutes.value));
+    if (n >= min && n <= MAX_TIMER_MINUTES) return n * 60000;
+    toast(`Session length: ${min}–${MAX_TIMER_MINUTES} minutes`);
+    minutes.focus();
+    return undefined;
+  } };
+}
 
 // ======================================================================
 // Live session
@@ -92,6 +123,66 @@ export async function liveSession(root, id, { go, settings, guard }) {
     }
     save();
     refresh();
+  }
+
+  // ---------- session timer ----------
+  // When the planned time is reached the screen flashes and a bar over the clock asks whether to keep going.
+  // It's a bar and not a sheet so the tiles still work: the last interval's question or a behavior that's
+  // under way can be recorded before answering.
+  const timerBtn = h("button", { class: "timer-btn", type: "button", onclick: timerSheet });
+  const timeUpTitle = h("b", {});
+  const timeUpEnd = h("button", { class: "btn danger-fill", type: "button", onclick: () => {
+    if (justShown()) return;
+    endSession({ confirmed: true, at: limitEnd() ?? undefined });
+  } });
+  const timeUpBar = h("div", { class: "timeup", role: "alert", hidden: true },
+    h("div", { class: "timeup-text" }, timeUpTitle, h("span", {}, "Do you want to keep going?")),
+    h("div", { class: "timeup-btns" },
+      h("button", { class: "btn primary", type: "button", onclick: () => {
+        if (justShown()) return;
+        session.limitMs = null;
+        save();
+        refresh();
+        toast("Still going. Tap Set a timer to be asked again");
+      } }, "Keep going"),
+      timeUpEnd));
+  const REFLASH_MS = 20000; // flash again this often until it's answered
+  let shownAt = 0;
+  let lastCue = 0;
+  // The bar can appear under a finger that was about to tap something else.
+  const justShown = () => Date.now() - shownAt < 700;
+  const timeUp = (ms = e()) => session.limitMs != null && ms >= session.limitMs;
+  // If nothing was recorded after the time ran out, the session can end exactly there, so noticing the
+  // prompt late doesn't stretch the observation time and lower the rates. Otherwise null (= end now).
+  const limitEnd = () => (timeUp() && !recordedAfter(session, session.limitMs) ? wallAt(session, session.limitMs) : null);
+  function drawTimer(ms) {
+    const limit = session.limitMs;
+    const label = limit == null ? "Set a timer" : `${fmtClock(limit - ms + 999)} left of ${fmtLength(limit)}`;
+    if (timerBtn.textContent !== label) timerBtn.textContent = label;
+    const up = timeUp(ms);
+    if (up && timeUpBar.hidden) shownAt = Date.now();
+    if (up) {
+      const title = `${intervalsLength(session.trackers) === limit ? "All intervals done" : "Time's up"} · ${fmtLength(limit)}`;
+      if (timeUpTitle.textContent !== title) timeUpTitle.textContent = title;
+      const end = limitEnd() != null ? `End at ${fmtClock(limit)}` : `End now · ${fmtClock(ms)}`;
+      if (timeUpEnd.textContent !== end) timeUpEnd.textContent = end;
+    } else lastCue = 0;
+    timeUpBar.hidden = !up;
+  }
+  function timerSheet() {
+    const picker = timerPicker(session.limitMs ?? null, e());
+    sheet("Session timer", (close) => h("div", { class: "stack" },
+      h("p", { class: "muted" }, `How long should the whole session be? ${fmtClock(e())} so far. The screen flashes when the time is up and asks if you want to keep going.`),
+      picker.el,
+      h("button", { class: "btn big primary", type: "button", onclick: () => {
+        const ms = picker.value();
+        if (ms === undefined) return;
+        if (ms != null && ms <= e()) { toast("The session is already past that"); return; }
+        session.limitMs = ms;
+        save();
+        refresh();
+        close();
+      } }, "Save")));
   }
 
   // ---------- tiles ----------
@@ -448,8 +539,8 @@ export async function liveSession(root, id, { go, settings, guard }) {
   }
   guard(leaveSheet);
 
-  async function endSession({ confirmed = false, to = null } = {}) {
-    const finish = () => finishTo(to);
+  async function endSession({ confirmed = false, to = null, at } = {}) {
+    const finish = () => finishTo(to, at);
     const unrated = session.trackers.findIndex((t) => t.type === "dbr" && !t.events.some((x) => x.k === "dbr"));
     if (unrated >= 0) {
       sheet("End session", (close) => h("div", { class: "stack" },
@@ -462,12 +553,17 @@ export async function liveSession(root, id, { go, settings, guard }) {
     if (confirmed) { finish(); return; }
     if (await confirmSheet("End session?", `Observation time ${fmtClock(e())}. Email it later from the client's Sessions tab.`, "End session")) finish();
   }
-  // at: when the session really ended (normally now; earlier when a forgotten session is ended at its last data).
+  // at: when the session really ended (normally now; earlier when a forgotten session is ended at its last
+  // data, or when the timer ran out and nothing was recorded after it).
   async function finishTo(to, at = Date.now()) {
     const now = at;
+    session.segments = session.segments.filter((s) => s.s <= now);
+    session.segments.forEach((s) => { if (s.e > now) s.e = now; });
     const endE = activeMs(session, now);
     const p = periodAt(session, endE);
     session.trackers.forEach((tr) => {
+      // A rating given while ending belongs to the session, not to a time after it.
+      if (tr.type === "dbr") tr.events.forEach((ev) => { if (ev.e > endE) { ev.e = endE; ev.t = now; } });
       if (tr.type === "duration" && durationOpen(tr)) tr.events.push({ t: now, e: endE, ...(p ? { p } : {}), k: "stop" });
     });
     const seg = session.segments.at(-1);
@@ -495,12 +591,14 @@ export async function liveSession(root, id, { go, settings, guard }) {
       undoSlot.dataset.key = undoKey;
       undoSlot.replaceChildren(...(u ? [h("button", { class: "undo-btn", onclick: undo }, icon.undo(), h("span", {}, "Undo ", h("b", {}, u.label)))] : []));
     }
+    drawTimer(ms);
     drawDue();
     // The bottom bar only appears when there's something in it.
     undoBar.hidden = !u && duePill.hidden;
   }
   function drawDue() {
-    const top = (root.querySelector(".view.live > .topbar")?.getBoundingClientRect().bottom ?? 0) + 4;
+    const cover = timeUpBar.hidden ? root.querySelector(".view.live > .topbar") : timeUpBar;
+    const top = (cover?.getBoundingClientRect().bottom ?? 0) + 4;
     const bottom = (undoBar.hidden ? window.innerHeight : undoBar.getBoundingClientRect().top) - 4;
     const hiddenDue = tiles.map((t, i) => [t.el, i]).filter(([el]) => {
       if (!el.classList.contains("pending")) return false;
@@ -516,6 +614,7 @@ export async function liveSession(root, id, { go, settings, guard }) {
     if (duePill.textContent !== label) duePill.textContent = label;
   }
   function tick() {
+    if (session.status !== "active") return; // ended, still saving
     const ms = e();
     let crossed = false;
     session.trackers.forEach((tr, i) => {
@@ -524,7 +623,8 @@ export async function liveSession(root, id, { go, settings, guard }) {
       if (c > lastCompleted[i]) crossed = true;
       lastCompleted[i] = c;
     });
-    if (crossed) flash();
+    if (timeUp(ms) && Date.now() - lastCue > REFLASH_MS) { lastCue = Date.now(); flash("alarm"); }
+    else if (crossed) flash();
     refresh();
   }
 
@@ -535,9 +635,10 @@ export async function liveSession(root, id, { go, settings, guard }) {
       h("div", { class: "grow" }),
       pauseBtn,
       h("button", { class: "pill-btn danger", onclick: () => endSession() }, icon.stop(), "End")),
-    h("div", { class: "live-head" }, clock, h("div", { class: "live-sub muted" }, `Started ${fmtTime(session.startedAt)}`)),
+    h("div", { class: "live-head" }, clock, h("div", { class: "live-sub muted" }, `Started ${fmtTime(session.startedAt)}`), timerBtn),
     periodRow,
     grid,
+    timeUpBar,
     undoBar));
   renderPeriods();
   refresh();
@@ -549,6 +650,8 @@ export async function liveSession(root, id, { go, settings, guard }) {
   function checkForgotten() {
     const last = session.updatedAt || session.startedAt;
     if (!isRunning(session) || Date.now() - last < 60 * 60000) return;
+    // A quiet hour inside the planned time is expected, and once it's up the timer's own prompt asks.
+    if (session.limitMs != null && (!timeUp() || limitEnd() != null)) return;
     const seg = session.segments.at(-1);
     const at = Math.max(last, seg.s);
     sheet("Still collecting?", (close) => h("div", { class: "stack" },
