@@ -4,7 +4,7 @@ const VERSION = "v22";
 const CACHE = `aba-data-${VERSION}`;
 const SHELL = [
   "./", "index.html", "styles.css", "manifest.webmanifest",
-  "js/app.js", "js/db.js", "js/model.js", "js/summary.js", "js/ui.js", "js/session.js", "js/feedback.js", "js/export.js", "js/graphs.js", "js/xlsxcharts.js",
+  "js/app.js", "js/db.js", "js/model.js", "js/summary.js", "js/ui.js", "js/session.js", "js/feedback.js", "js/redact.js", "js/export.js", "js/graphs.js", "js/xlsxcharts.js",
   "vendor/exceljs.min.js", "vendor/jszip.min.js",
   "icons/icon-192.png", "icons/apple-touch-icon.png",
 ];

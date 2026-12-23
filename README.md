@@ -34,7 +34,7 @@ An optional session timer (`session.limitMs`) flashes and asks whether to keep g
 | `js/graphs.js` | Phase 2 graphs |
 | `js/xlsxcharts.js` | Native, editable Excel charts (adds chart XML to the ExcelJS file with JSZip) |
 | `js/db.js`, `js/model.js`, `js/ui.js` | Storage + backup/restore, data types and defaults, DOM helpers |
-| `js/feedback.js`, `feedback-worker/` | "Send feedback" sheet and offline queue; the Cloudflare Worker that receives the notes |
+| `js/feedback.js`, `js/redact.js`, `feedback-worker/` | "Send feedback" sheet and offline queue; covering private parts of a screenshot; the Cloudflare Worker that receives the notes |
 | `tests/` | `node --test tests/` |
 | `docs/AMANDA.md` | One-page how-to for users |
 | `docs/SHARING.md` | Publishing on GitHub Pages and installing on an iPhone |

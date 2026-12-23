@@ -326,6 +326,18 @@ details.more summary { color: var(--muted); padding: 14px 4px; font-weight: 600;
   padding: 6px 16px; font: inherit; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .live-btns { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .feedback-warn { font-size: 14px; font-weight: 700; color: var(--warn); }
+.shot-box { display: flex; align-items: center; gap: 12px; }
+.shot-thumb { border: 1px solid var(--line); background: var(--surface-2); border-radius: 12px; padding: 4px; }
+.shot-thumb img { display: block; max-width: 110px; max-height: 130px; border-radius: 8px; }
+.shot-btns { display: grid; gap: 8px; }
+.redact { position: fixed; inset: 0; z-index: 45; background: #111; color: #fff; display: flex; flex-direction: column;
+  padding: calc(env(safe-area-inset-top) + 10px) 16px calc(env(safe-area-inset-bottom) + 10px); gap: 10px; }
+.redact-head { text-align: center; font-size: 14px; }
+.redact-head b { display: block; font-size: 18px; }
+.redact-stage { flex: 1; min-height: 0; display: grid; place-items: center; }
+.redact-canvas { max-width: 100%; max-height: 100%; min-height: 0; touch-action: none; border-radius: 6px; outline: 1px solid #555; -webkit-user-select: none; user-select: none; }
+.redact-foot { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.redact-foot .btn:disabled { opacity: .4; }
 .timer-picker { display: grid; gap: 10px; }
 .timer-picker .input[hidden] { display: none; }
 /* Time's up: covers the header and clock, never the tiles at the top of the page. */

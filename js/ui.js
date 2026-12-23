@@ -149,7 +149,7 @@ function unlockScroll(restore = true) {
 }
 // Used on navigation: drop every sheet without restoring the old scroll position.
 export function closeAllSheets() {
-  document.querySelectorAll(".sheet, .sheet-backdrop").forEach((n) => n.remove());
+  document.querySelectorAll(".sheet, .sheet-backdrop, .redact").forEach((n) => n.remove());
   locks = Math.min(locks, 1);
   unlockScroll(false);
 }

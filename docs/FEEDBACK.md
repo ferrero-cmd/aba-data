@@ -9,13 +9,14 @@ repository. The app stays on GitHub Pages at the same address, so nobody's data 
 GitHub → **New repository** → name it `aba-feedback` → **Private** → Create. (The app's own repository is
 public, so the notes can't go there.)
 
-## 2. A token that can only add issues to it
+## 2. A token that only works on it
 GitHub → your photo → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained
 tokens** → **Generate new token**:
 
 - **Expiration:** as long as you're comfortable with. Put the date in your calendar.
 - **Repository access:** *Only select repositories* → `aba-feedback`
-- **Permissions:** Repository → **Issues: Read and write**. Nothing else.
+- **Permissions:** Repository → **Issues: Read and write** and **Contents: Read and write** (for
+  screenshots). Nothing else.
 
 Copy the token; GitHub shows it once.
 
@@ -40,6 +41,10 @@ buttons stay hidden until then.
   include your own updates in GitHub's notification settings, or check the repository's Issues tab.
 - **Token expired** (or unused for a year)? New notes wait on each phone. Make a new token, replace `GITHUB_TOKEN`
   in Cloudflare, and they send the next time the app is opened.
+- **Screenshots** are saved in the `screenshots` folder of `aba-feedback` and shown in the issue. Boxes people
+  draw are part of the picture, so what's underneath never arrives. If something private does get through,
+  deleting the file isn't enough: it stays in the repository's history. The sure way is to delete the
+  repository and make a new one with the same name (then give the token access to the new one).
 - **Moving the app to another address:** change `ALLOWED_ORIGIN` in `feedback-worker/wrangler.toml` too.
 - **Spam:** notes are only accepted from the app's web address, with limits on length and how many per minute.
   Someone determined could still fake that. To stop everything at once, delete the token on GitHub.
