@@ -1,6 +1,6 @@
 // Data types, defaults and small helpers shared by every screen. No DOM here, so the tests can import it.
 
-export const APP_VERSION = "1.14";
+export const APP_VERSION = "1.15";
 
 export const uid = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 8);

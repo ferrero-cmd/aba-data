@@ -11,7 +11,7 @@ const post = (body, { origin = O, method = "POST", e = env } = {}) => worker.fet
 async function withGitHub(status, fn) {
   const calls = [], real = globalThis.fetch, err = console.error;
   console.error = () => {};
-  globalThis.fetch = async (url, init) => { calls.push({ url, init }); if (!status) throw new Error("down"); return new Response("{}", { status }); };
+  globalThis.fetch = async (url, init) => { calls.push({ url, init }); if (!status) throw new Error("down"); if (typeof status === "function") return status(url, init); return new Response("{}", { status }); };
   try { await fn(calls); } finally { globalThis.fetch = real; console.error = err; }
 }
 
@@ -32,7 +32,7 @@ test("feedback: other sites, methods, junk and floods never reach GitHub", () =>
   assert.equal((await post("not json")).status, 400);
   assert.equal((await post("null")).status, 400);
   assert.equal((await post({ note: "  " })).status, 400);
-  assert.equal((await post({ note: "x".repeat(20000) })).status, 413);
+  assert.equal((await post({ note: "x".repeat(1200000) })).status, 413);
   assert.equal((await post({ note: "x" }, { e: { ...env, LIMITER: { limit: async () => ({ success: false }) } } })).status, 429);
   assert.equal((await post({ note: "x" }, { e: { ALLOWED_ORIGIN: O } })).status, 503);
   assert.equal(calls.length, 0);
@@ -51,4 +51,31 @@ test("feedback: notes show as plain text", () => {
   assert.ok(title.startsWith("Bug: ") && !title.includes("@someone"));
   assert.ok(!body.includes("@someone") && !body.includes("![x]") && !body.includes("http://") && !/[^\\]<img/.test(body));
   assert.equal(body.split("\n").filter((l) => l.startsWith("> ")).length, 2);
+});
+
+const IMG = "data:image/jpeg;base64,/9j/AAAA";
+const page = "https://github.com/me/notes/blob/main/screenshots/abc123.jpg";
+test("feedback: a screenshot is saved first, then linked from the issue", () => withGitHub(
+  (url, { method }) => Response.json(method === "PUT" ? { content: { html_url: page } } : {}, { status: 201 }), async (calls) => {
+    assert.equal((await post({ id: "abc123", note: "x", image: IMG })).status, 201);
+    assert.deepEqual(calls.map((c) => [c.init.method, c.url.split("/notes")[1]]), [["PUT", "/contents/screenshots/abc123.jpg"], ["POST", "/issues"]]);
+    assert.equal(JSON.parse(calls[0].init.body).content, "/9j/AAAA");
+    assert.ok(JSON.parse(calls[1].init.body).body.includes(`![Screenshot](${page}?raw=true)`));
+  }));
+
+test("feedback: sending again after the picture was already saved still files the note", () => withGitHub(
+  (url, { method }) => (method === "PUT" ? new Response("{}", { status: 422 }) : method === "GET" ? Response.json({ html_url: page }) : new Response("{}", { status: 201 })), async (calls) => {
+    assert.equal((await post({ id: "abc123", note: "x", image: IMG })).status, 201);
+    assert.ok(JSON.parse(calls.at(-1).init.body).body.includes(page));
+  }));
+
+test("feedback: no issue without its screenshot, only JPEGs, and ids can't choose the path", async () => {
+  await withGitHub((url, { method }) => new Response("{}", { status: method === "PUT" ? 403 : 201 }), async (calls) => {
+    assert.equal((await post({ id: "abc123", note: "x", image: IMG })).status, 502);
+    assert.equal(calls.length, 1);
+    assert.equal((await post({ note: "x", image: "data:text/html;base64,AAAA" })).status, 400);
+    assert.equal((await post({ note: "x", image: 5 })).status, 400);
+    await post({ id: "../../x", note: "x", image: IMG });
+    assert.match(calls.at(-1).url, /\/contents\/screenshots\/[0-9a-f-]{36}\.jpg$/);
+  });
 });
