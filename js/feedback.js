@@ -5,7 +5,7 @@ import { APP_VERSION, uid } from "./model.js";
 import { field, h, segmented, sheet, toast } from "./ui.js";
 
 // The service's address, from docs/FEEDBACK.md. While it's empty the feedback buttons are hidden.
-export const FEEDBACK_URL = "";
+export const FEEDBACK_URL = "https://aba-feedback.aba-data-app.workers.dev/";
 export const feedbackOn = () => !!FEEDBACK_URL;
 
 // Each waiting note is its own record in the settings store, so it's never part of a backup.
